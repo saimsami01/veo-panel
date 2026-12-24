@@ -186,6 +186,23 @@
   .spin { display: inline-block; width: 15px; height: 15px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s .7s linear infinite; }
   @keyframes s { to { transform: rotate(360deg); } }
   .muted { color: var(--text3); }
+  /* ---------- Tabs & resellers */
+  .tabs { display: inline-flex; gap: 4px; padding: 5px; border-radius: 999px; margin-bottom: 24px; }
+  .tab { border: 0; background: transparent; padding: 11px 22px; border-radius: 999px; cursor: pointer; font-weight: 500; color: var(--text2); transition: background .2s, color .2s; }
+  .tab:hover { color: #fff; background: rgba(255,255,255,.1); }
+  .tab[aria-selected="true"] { background: #fff; color: var(--ink); }
+  .bal { display: flex; align-items: baseline; gap: 10px; margin-top: 14px; }
+  .bal b { font-size: 46px; font-weight: 300; line-height: 1; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .two > * { min-width: 0; }
+  @media (max-width: 560px) { .two { grid-template-columns: 1fr; } .tabs { display: flex; } .tab { flex: 1; } }
+  .inline { display: flex; gap: 8px; } .inline input { flex: 1; min-width: 0; }
+  .mono { font-family: ui-monospace, Consolas, monospace; }
+  .plus { color: var(--green) !important; } .minus { color: #FF9AA5 !important; }
+  .box { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 14px; padding: 14px; margin-top: 12px; white-space: pre-line; word-break: break-word; }
+  .sep { border: 0; border-top: 1px solid rgba(255,255,255,.14); margin: 24px 0 4px; }
+  .btn, .tab, .chip { min-height: 38px; } .btn:focus-visible, .tab:focus-visible, .chip:focus-visible, .month:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
@@ -213,6 +230,24 @@
 
   <!-- Main -->
   <main id="mainView" class="hidden">
+    <div class="tabs glass" role="tablist">
+      <button class="tab" id="tabDevices" role="tab" aria-selected="true" aria-controls="devicesView" type="button">Customers</button>
+      <button class="tab" id="tabResellers" role="tab" aria-selected="false" aria-controls="resellersView" type="button">Resellers</button>
+    </div>
+    <div id="resellersView" class="hidden">
+      <div class="hello">
+        <div><h1>Resellers</h1><p class="sub">1 credit activates one device for 1 year.</p></div>
+        <button class="btn primary" id="newReseller" type="button">New reseller</button>
+      </div>
+      <div class="grid2">
+        <section class="card glass" id="rPanel"></section>
+        <section class="card glass">
+          <div class="listhead"><h2>All resellers</h2><span class="muted" id="rCount" style="font-size:13px"></span></div>
+          <div class="list" id="rList" style="margin-top:14px"></div>
+        </section>
+      </div>
+    </div>
+    <div id="devicesView">
     <div class="hello">
       <div><div class="eyebrow" id="today"></div><h1>Devices &amp; licences</h1></div>
       <button class="btn glassy small" id="reload" title="Refresh numbers and list">
@@ -238,6 +273,7 @@
         <div class="list" id="recent"></div>
       </section>
     </div>
+    </div>
   </main>
 </div>
 
@@ -257,7 +293,7 @@
 // in public.staff as 'admin' can activate or block, whatever this page does.
 const SUPABASE_URL = "https://poitvzlgknnwwroxktpm.supabase.co";
 const ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBvaXR2emxna25ud3dyb3hrdHBtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MTU5NzYsImV4cCI6MjExMzE5MTk3Nn0.LYZnHsPbtzCh_TwDy3EjMEmmTqwpCbUHdt2m5eXx00o";
-const DEVICE_COLS = "id,device_code,status,platform,model,manufacturer,os_version,app_version,distribution,trial_ends_at,licence_expires_at,created_at,last_seen_at,licence_status";
+const DEVICE_COLS = "id,device_code,status,platform,model,manufacturer,os_version,app_version,distribution,trial_ends_at,licence_expires_at,created_at,last_seen_at,licence_status,resellers(name)";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -392,7 +428,7 @@ $("loginForm").addEventListener("submit", async (e) => {
 
 $("signOut").addEventListener("click", async () => {
   try { await fetch(`${SUPABASE_URL}/auth/v1/logout`, { method: "POST", headers: { apikey: ANON_KEY, Authorization: `Bearer ${session.access_token}` } }); } catch {}
-  saveSession(null); current = null; show($("device"), false); render();
+  saveSession(null); current = null; currentReseller = null; resellers = []; $("rPanel").replaceChildren(); show($("device"), false); openTab("devices"); render();
 });
 
 async function loadStats() {
@@ -509,7 +545,8 @@ async function showDevice(d, note) {
       fact("Device", [PLATFORM[d.platform] || d.platform, d.manufacturer, d.model].filter(Boolean).join(" · ") || "—"),
       fact("App", [d.app_version && "VEO " + d.app_version, d.distribution, d.os_version && "Android " + d.os_version].filter(Boolean).join(" · ") || "—"),
       fact("Last seen", ago(d.last_seen_at)),
-      fact("First seen", fmtDate(d.created_at))),
+      fact("First seen", fmtDate(d.created_at)),
+      d.resellers ? fact("Reseller", d.resellers.name) : null),
     blocked ? el("div", { className: "msg err", textContent: "This device is blocked. Unblock it before activating." }) : null,
     el("label", { textContent: "How long?" }),
     el("div", { className: "months" }, ...monthBtns),
@@ -577,6 +614,158 @@ async function loadHistory(id) {
       h.note ? ` · “${h.note}”` : "",
       el("div", { className: "muted", textContent: fmtDate(h.created_at), style: "font-size:12px" }))) : [el("li", { className: "muted", textContent: "No changes yet." })]));
   } catch (e) { ul.replaceChildren(el("li", { className: "muted", textContent: e.message })); }
+}
+
+async function creditHistory(ul, resellerId, stillOpen) {
+  try {
+    const rows = await db(`reseller_credit_ledger?select=delta,reason,created_at,devices(device_code)&reseller_id=eq.${resellerId}&order=created_at.desc,id.desc&limit=50`);
+    if (!stillOpen()) return;
+    ul.replaceChildren(...(rows.length ? rows.map((h) => el("li", {},
+      el("b", { className: h.delta > 0 ? "plus" : "minus", textContent: (h.delta > 0 ? "+" : "−") + Math.abs(h.delta) }),
+      " · " + (h.reason === "activation" ? "Activated " + (h.devices?.device_code || "a device") : h.reason),
+      el("div", { className: "muted", textContent: fmtDate(h.created_at), style: "font-size:12px" }))) : [el("li", { className: "muted", textContent: "No credits yet." })]));
+  } catch (e) { ul.replaceChildren(el("li", { className: "muted", textContent: e.message })); }
+}
+
+// ------------------------------------------------------------------ resellers
+const RESELLER_URL = "https://saimsami01.github.io/veo-reseller/";
+let resellers = [], currentReseller = null, tab = "devices";
+
+function openTab(name) {
+  tab = name;
+  show($("devicesView"), name === "devices"); show($("resellersView"), name === "resellers");
+  $("tabDevices").setAttribute("aria-selected", String(name === "devices"));
+  $("tabResellers").setAttribute("aria-selected", String(name === "resellers"));
+  if (name === "resellers") { if (!currentReseller) newResellerForm(); loadResellers(); }
+}
+$("tabDevices").addEventListener("click", () => openTab("devices"));
+$("tabResellers").addEventListener("click", () => openTab("resellers"));
+$("newReseller").addEventListener("click", () => { currentReseller = null; drawResellers(); newResellerForm(); $("rName").focus(); });
+
+async function resellerLogin(body) {
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/reseller-login`, {
+    method: "POST", headers: { apikey: ANON_KEY, Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.message || `Request failed (${r.status})`);
+  return j;
+}
+/** Easy to read out loud: no 0/O, 1/l/I. */
+function makePassword() {
+  const abc = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789", out = [];
+  while (out.length < 12) for (const b of crypto.getRandomValues(new Uint8Array(24))) if (b < 216 && out.length < 12) out.push(abc[b % 54]);
+  return out.join("");
+}
+async function copyText(text, done) { try { await navigator.clipboard.writeText(text); toast(done); } catch { toast("Couldn't copy. Select the text and copy it yourself.", true); } }
+function passwordField(id) {
+  const input = el("input", { id, className: "mono", autocomplete: "off", spellcheck: false, minLength: 8, maxLength: 72, required: true, placeholder: "At least 8 characters" });
+  const make = el("button", { className: "btn glassy", type: "button", textContent: "Generate" });
+  make.addEventListener("click", () => { input.value = makePassword(); });
+  return { input, row: el("div", { className: "inline" }, input, make) };
+}
+function loginDetails(title, email, password) {
+  const text = `VEO reseller panel\n${RESELLER_URL}\nEmail: ${email}\nPassword: ${password}`;
+  const copy = el("button", { className: "btn primary", type: "button", textContent: "Copy login details", style: "margin-top:12px" });
+  copy.addEventListener("click", () => copyText(text, "Login details copied"));
+  return el("div", { style: "margin-bottom:22px" }, el("div", { className: "msg ok", style: "margin:0", textContent: title }), el("div", { className: "box", textContent: text }), copy);
+}
+
+function newResellerForm() {
+  const f = (id, label, props) => [el("label", { htmlFor: id, textContent: label }), el("input", { id, ...props })];
+  const pw = passwordField("rPass");
+  const btn = el("button", { className: "btn primary", type: "submit", textContent: "Create reseller", style: "width:100%;margin-top:22px" });
+  const msg = el("div", { className: "msg err hidden" }); msg.setAttribute("role", "alert");
+  const form = el("form", { autocomplete: "off" },
+    ...f("rName", "Name", { placeholder: "e.g. Ali Electronics", maxLength: 80, required: true }),
+    ...f("rEmail", "Email for signing in", { type: "email", placeholder: "reseller@example.com", autocomplete: "off", required: true }),
+    el("label", { htmlFor: "rPass", textContent: "Password" }), pw.row,
+    ...f("rCredits", "Starting credits", { type: "number", min: 0, max: 10000, step: 1, value: "0", inputMode: "numeric", required: true }),
+    btn, msg);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault(); show(msg, false);
+    const name = $("rName").value.trim(), email = $("rEmail").value.trim().toLowerCase(), password = pw.input.value, credits = Number($("rCredits").value);
+    btn.disabled = true; btn.replaceChildren(el("span", { className: "spin" }), "Creating…");
+    try {
+      const { reseller } = await resellerLogin({ action: "create", name, email, password, credits });
+      toast(`${reseller.name} created`);
+      showReseller(reseller, loginDetails("Reseller created. Send them these details now: the password isn't shown again.", email, password));
+      loadResellers();
+    } catch (err) { msg.textContent = err.message; show(msg); btn.disabled = false; btn.textContent = "Create reseller"; }
+  });
+  $("rPanel").replaceChildren(el("h2", { textContent: "New reseller" }),
+    el("p", { className: "sub", style: "font-size:14px;margin-top:4px", textContent: "They get their own panel, and can only spend the credits you give them." }), form);
+}
+
+async function loadResellers() {
+  try {
+    resellers = await db("resellers?select=id,name,email,credits,active,created_at&order=created_at.desc&limit=500");
+    drawResellers();
+  } catch (e) { $("rList").replaceChildren(el("div", { className: "msg err", textContent: e.message })); }
+}
+function resellerBadge(r) { return el("span", { className: "badge " + (r.active ? "b-active" : "b-blocked"), textContent: r.active ? "On" : "Off" }); }
+const creditText = (n) => `${n} credit${Math.abs(n) === 1 ? "" : "s"}`;
+function drawResellers() {
+  $("rCount").textContent = resellers.length ? String(resellers.length) : "";
+  if (!resellers.length) { $("rList").replaceChildren(el("div", { className: "empty", textContent: "No resellers yet. Create the first one." })); return; }
+  $("rList").replaceChildren(...resellers.map((r) => {
+    const row = el("div", { className: "row" + (currentReseller?.id === r.id ? " sel" : ""), tabIndex: 0, role: "button" },
+      el("span", { textContent: r.name }), resellerBadge(r), el("span", { className: "s", style: "color:#fff;font-size:14px", textContent: creditText(r.credits) }),
+      el("span", { className: "m", textContent: r.email || "—" }));
+    const open = () => { showReseller(r); drawResellers(); if (innerWidth < 900) $("rPanel").scrollIntoView({ behavior: "smooth" }); };
+    row.addEventListener("click", open);
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    return row;
+  }));
+}
+
+function showReseller(r, top) {
+  currentReseller = r;
+  const amount = el("input", { id: "rAmount", type: "number", min: 1, max: 10000, step: 1, inputMode: "numeric", placeholder: "e.g. 10" });
+  const reason = el("input", { id: "rReason", maxLength: 200, placeholder: "e.g. Paid cash" });
+  const add = el("button", { className: "btn primary", type: "button", textContent: "Add credits" });
+  const remove = el("button", { className: "btn glassy", type: "button", textContent: "Remove credits" });
+  const change = (btn, sign) => btn.addEventListener("click", async () => {
+    const n = Number(amount.value);
+    if (!Number.isInteger(n) || n < 1 || n > 10000) { toast("Enter a whole number from 1 to 10000.", true); amount.focus(); return; }
+    if (sign < 0 && n > r.credits) { toast(`${r.name} only has ${creditText(r.credits)}.`, true); return; }
+    const ok = await ask(sign > 0 ? `Add ${creditText(n)}?` : `Remove ${creditText(n)}?`, `${r.name} will have ${creditText(r.credits + sign * n)}.`, sign > 0 ? "Add" : "Remove");
+    if (!ok) return;
+    await run(btn, async () => {
+      const u = await rpc("admin_adjust_reseller_credits", { p_reseller_id: r.id, p_delta: sign * n, p_reason: reason.value.trim() });
+      showReseller(u); loadResellers(); toast(`${u.name} now has ${creditText(u.credits)}`);
+    });
+  });
+  change(add, 1); change(remove, -1);
+
+  const pw = passwordField("rNewPass");
+  const setPw = el("button", { className: "btn glassy", type: "button", textContent: "Set new password" });
+  setPw.addEventListener("click", async () => {
+    const password = pw.input.value;
+    if (password.length < 8) { toast("The password must be at least 8 characters.", true); pw.input.focus(); return; }
+    if (!(await ask(`Change ${r.name}'s password?`, "Their old password stops working. Send them the new one.", "Change"))) return;
+    await run(setPw, async () => { await resellerLogin({ action: "set_password", reseller_id: r.id, password }); showReseller(r, loginDetails("Password changed. Send them these details now: the password isn't shown again.", r.email, password)); });
+  });
+  const power = el("button", { className: r.active ? "btn danger" : "btn glassy", type: "button", textContent: r.active ? "Turn off reseller" : "Turn on reseller" });
+  power.addEventListener("click", async () => {
+    const ok = await ask(r.active ? `Turn off ${r.name}?` : `Turn on ${r.name}?`,
+      r.active ? "They can't activate devices any more. Their credits stay, and customers they already activated keep working." : "They can activate devices again with the credits they have.", r.active ? "Turn off" : "Turn on");
+    if (!ok) return;
+    await run(power, async () => { const u = await rpc("admin_set_reseller_active", { p_reseller_id: r.id, p_active: !r.active }); showReseller(u); loadResellers(); toast(`${u.name} is ${u.active ? "on" : "off"}`); });
+  });
+  $("rPanel").replaceChildren(...[top,
+    el("div", { className: "dhead" }, el("h2", { style: "font-size:22px", textContent: r.name }), resellerBadge(r)),
+    el("p", { className: "sub", textContent: r.email || "" }),
+    el("div", { className: "bal" }, el("b", { textContent: String(r.credits) }), el("span", { className: "sub", textContent: r.credits === 1 ? "credit left" : "credits left" })),
+    el("div", { className: "two" },
+      el("div", {}, el("label", { htmlFor: "rAmount", textContent: "Credits" }), amount),
+      el("div", {}, el("label", { htmlFor: "rReason", textContent: "Note (optional)" }), reason)),
+    el("div", { className: "acts" }, add, remove),
+    el("div", { className: "history" }, el("div", { className: "eyebrow", textContent: "Credit history" }), el("ul", { id: "rHist", className: "timeline" }, el("li", { className: "muted", textContent: "Loading…" }))),
+    el("hr", { className: "sep" }),
+    el("label", { htmlFor: "rNewPass", textContent: "New password" }), pw.row,
+    el("div", { className: "acts", style: "grid-template-columns:1fr 1fr" }, setPw, power),
+  ].filter(Boolean));
+  creditHistory($("rHist"), r.id, () => currentReseller?.id === r.id);
 }
 
 function ask(title, body, yes) {
